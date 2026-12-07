@@ -1,0 +1,7 @@
+# Reverse proxy TLS devant Nimbus (séance 5, partie C — chiffrement en transit).
+# "tls internal" = certificat auto-signé généré par Caddy (bon pour un TP local).
+
+https://localhost {
+    tls internal
+    reverse_proxy frontend:80
+}

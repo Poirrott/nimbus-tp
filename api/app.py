@@ -1,0 +1,124 @@
+"""API de la mini-stack Nimbus (pédagogique).
+
+Reçoit les messages du frontend, ouvre des sessions, appelle le faux service
+d'IA, stocke l'échange en base. Volontairement courte et commentée.
+
+⚠️ Contient des DÉFAUTS à corriger pendant les TP (voir les repères "SÉANCE").
+"""
+import os
+import time
+import secrets
+
+import psycopg2
+import requests
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+
+# --- Configuration (lue dans les variables d'environnement) -----------------
+DB_HOST = os.environ.get("DB_HOST", "db")
+DB_NAME = os.environ.get("DB_NAME", "nimbus")
+DB_USER = os.environ.get("DB_USER", "nimbus")
+DB_PASSWORD = os.environ.get("DB_PASSWORD", "motdepasse-en-clair-a-corriger")
+MOCK_IA_URL = os.environ.get("MOCK_IA_URL", "http://mock-ia:9000")
+
+# ⚠️ SÉANCE 5 : la clé d'IA a une valeur EN DUR ci-dessous (défaut à corriger).
+#    Un secret ne doit jamais être écrit dans le code. Il faut retirer la valeur
+#    par défaut et n'utiliser que la variable d'environnement (injectée via .env).
+IA_API_KEY = os.environ.get("IA_API_KEY", "sk-nimbus-cle-EN-DUR-a-corriger")
+
+TOKEN_TTL_SECONDS = int(os.environ.get("TOKEN_TTL_SECONDS", "120"))
+MAX_REQUESTS_PER_TOKEN = int(os.environ.get("MAX_REQUESTS_PER_TOKEN", "5"))
+
+# Sessions en mémoire : jeton -> {"expires": t, "count": n, "revoked": bool}
+SESSIONS = {}
+
+
+def db_connect():
+    """Se connecte à la base, avec quelques tentatives (elle démarre plus lentement)."""
+    for _ in range(20):
+        try:
+            return psycopg2.connect(host=DB_HOST, dbname=DB_NAME,
+                                    user=DB_USER, password=DB_PASSWORD)
+        except psycopg2.OperationalError:
+            time.sleep(1)
+    raise RuntimeError("Base de données injoignable")
+
+
+@app.get("/health")
+def health():
+    return jsonify(status="ok")
+
+
+@app.post("/login")
+def login():
+    """Ouvre une session et renvoie un jeton temporaire (séance 6)."""
+    token = secrets.token_hex(16)
+    SESSIONS[token] = {"expires": time.time() + TOKEN_TTL_SECONDS,
+                       "count": 0, "revoked": False}
+    return jsonify(token=token, ttl=TOKEN_TTL_SECONDS)
+
+
+@app.post("/logout")
+def logout():
+    """Révoque le jeton courant (séance 6 : révocation)."""
+    token = _bearer()
+    if token in SESSIONS:
+        SESSIONS[token]["revoked"] = True
+    return jsonify(status="révoqué")
+
+
+@app.post("/chat")
+def chat():
+    # 1) Vérifier la session (authentification + expiration + révocation).
+    token = _bearer()
+    sess = SESSIONS.get(token)
+    if not sess or sess["revoked"]:
+        return jsonify(error="Session invalide ou révoquée. Reconnectez-vous."), 401
+    if time.time() > sess["expires"]:
+        return jsonify(error="Session expirée. Reconnectez-vous."), 401
+
+    # 2) Plafond anti-abus (séance 6 : sécurité économique).
+    if sess["count"] >= MAX_REQUESTS_PER_TOKEN:
+        return jsonify(error="Plafond de requêtes atteint pour cette session."), 429
+    sess["count"] += 1
+
+    message = (request.get_json(silent=True) or {}).get("message", "").strip()
+    if not message:
+        return jsonify(error="Message vide."), 400
+
+    # 3) Appeler le faux service d'IA (avec la clé, comme une vraie API louée).
+    try:
+        r = requests.post(f"{MOCK_IA_URL}/generate",
+                          json={"prompt": message},
+                          headers={"X-API-Key": IA_API_KEY},
+                          timeout=10)
+        reply = r.json().get("reply", "(pas de réponse)")
+    except Exception:
+        return jsonify(error="Service d'IA injoignable."), 502
+
+    # 4) Journaliser l'échange en base (données persistantes).
+    try:
+        conn = db_connect()
+        with conn, conn.cursor() as cur:
+            cur.execute("INSERT INTO messages (content, reply) VALUES (%s, %s)",
+                        (message, reply))
+        conn.close()
+    except Exception:
+        pass  # en TP, on ne bloque pas la réponse si l'écriture échoue
+
+    return jsonify(reply=reply, restantes=MAX_REQUESTS_PER_TOKEN - sess["count"])
+
+
+def _bearer():
+    """Extrait le jeton de l'en-tête Authorization: Bearer <token>."""
+    auth = request.headers.get("Authorization", "")
+    return auth[7:] if auth.startswith("Bearer ") else ""
+
+
+if __name__ == "__main__":
+    # ⚠️ SÉANCE 6 : cette ligne FUITE des secrets dans les journaux (défaut à
+    #    corriger). On ne journalise jamais un mot de passe ni une clé.
+    print(f"[DEBUG] démarrage API — base user={DB_USER} pass={DB_PASSWORD} "
+          f"cle_ia={IA_API_KEY}", flush=True)
+    app.run(host="0.0.0.0", port=5000)

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nimbus — démonstration</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto;
+           padding: 0 1rem; line-height: 1.5; }
+    h1 { font-size: 1.4rem; }
+    #log { border: 1px solid #8886; border-radius: 8px; padding: 1rem; min-height: 8rem;
+           margin: 1rem 0; white-space: pre-wrap; }
+    .msg { margin: .4rem 0; }
+    .moi { font-weight: 600; }
+    .ia  { color: #2a7; }
+    .err { color: #c33; }
+    form { display: flex; gap: .5rem; }
+    input { flex: 1; padding: .5rem; }
+    button { padding: .5rem 1rem; }
+    small { color: #8888; }
+  </style>
+</head>
+<body>
+  <h1>Nimbus — démonstration de TP</h1>
+  <p><small>Mini-service : votre message est envoyé à l'API, qui interroge un
+     <b>faux</b> service d'IA. Aucune donnée ne sort de votre machine.</small></p>
+
+  <div id="log"></div>
+
+  <form id="f">
+    <input id="m" placeholder="Écrivez un message…" autocomplete="off" required>
+    <button>Envoyer</button>
+  </form>
+  <p><small id="etat">Connexion…</small></p>
+
+  <script>
+    const log = document.getElementById('log');
+    const etat = document.getElementById('etat');
+    let token = null;
+
+    function ligne(txt, cls) {
+      const d = document.createElement('div');
+      d.className = 'msg ' + (cls || '');
+      d.textContent = txt;
+      log.appendChild(d);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    // À l'ouverture : on ouvre une "session" et on récupère un jeton (séance 6).
+    async function login() {
+      try {
+        const r = await fetch('/api/login', { method: 'POST' });
+        const d = await r.json();
+        token = d.token;
+        etat.textContent = 'Session ouverte (jeton temporaire).';
+      } catch (e) {
+        etat.textContent = 'API injoignable — la stack est-elle démarrée ?';
+      }
+    }
+
+    document.getElementById('f').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const input = document.getElementById('m');
+      const message = input.value.trim();
+      if (!message) return;
+      ligne('Moi : ' + message, 'moi');
+      input.value = '';
+      try {
+        const r = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json',
+                     'Authorization': 'Bearer ' + token },
+          body: JSON.stringify({ message })
+        });
+        const d = await r.json();
+        if (r.ok) ligne('IA : ' + d.reply, 'ia');
+        else      ligne('⛔ ' + (d.error || ('erreur ' + r.status)), 'err');
+      } catch (e) {
+        ligne('⛔ Erreur réseau', 'err');
+      }
+    });
+
+    login();
+  </script>
+</body>
+</html>
