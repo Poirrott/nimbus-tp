@@ -1,0 +1,60 @@
+# Mini-stack Nimbus — décrit les 4 services et comment ils coopèrent.
+# Lu et commenté en séance 4. Durci progressivement en séances 5 et 6.
+
+services:
+
+  # --- Interface web : la seule porte d'entrée publique -------------------
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "8080:80"            # publie le port 80 du conteneur sur 8080 de la machine
+    volumes:
+      - ./frontend/index.html:/usr/share/nginx/html/index.html:ro
+      - ./frontend/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
+
+  # --- API : le coeur logique (privée, PAS de port publié) ----------------
+  api:
+    build: ./api          # image "grosse" (python:3.12) — comparée à slim en séance 6
+    environment:
+      DB_HOST: db
+      DB_NAME: nimbus
+      DB_USER: nimbus
+      # ⚠️ SÉANCE 5 : ce mot de passe est EN CLAIR ici (défaut à corriger).
+      #    À remplacer par:  DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_PASSWORD: motdepasse-en-clair-a-corriger
+      MOCK_IA_URL: http://mock-ia:9000
+      # La clé d'IA (secret). Injectée depuis .env — voir aussi le défaut en dur
+      # dans api/app.py à corriger en séance 5.
+      IA_API_KEY: ${IA_API_KEY}
+      # Sécurité (séance 6) : durée de vie du jeton et plafond de requêtes.
+      TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-120}
+      MAX_REQUESTS_PER_TOKEN: ${MAX_REQUESTS_PER_TOKEN:-5}
+    depends_on:
+      - db
+      - mock-ia
+
+  # --- Base de données : privée, données dans un volume -------------------
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: nimbus
+      POSTGRES_USER: nimbus
+      # ⚠️ SÉANCE 5 : mot de passe EN CLAIR (défaut à corriger).
+      #    À remplacer par:  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: motdepasse-en-clair-a-corriger
+    volumes:
+      - db-data:/var/lib/postgresql/data          # persistance (séance 4)
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # Pas de section "ports:" → la base n'est PAS joignable depuis l'extérieur.
+
+  # --- Faux service d'IA : remplace l'API louée (pas de coût, pas de clé) --
+  mock-ia:
+    build: ./mock-ia      # image minimale (python:3.12-slim)
+    environment:
+      # Le faux service exige la même clé que l'API lui envoie.
+      IA_API_KEY: ${IA_API_KEY}
+
+volumes:
+  db-data:                # volume nommé : survit à "down", supprimé par "down -v"

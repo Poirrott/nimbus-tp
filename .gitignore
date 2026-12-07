@@ -1,0 +1,5 @@
+# Le fichier de secrets locaux ne doit JAMAIS être versionné (séance 5).
+.env
+
+# ... mais l'exemple, lui, est partagé :
+!.env.example
