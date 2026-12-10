@@ -167,8 +167,5 @@ def _bearer():
 
 
 if __name__ == "__main__":
-    # ⚠️ SÉANCE 6 : cette ligne FUITE des secrets dans les journaux (défaut à
-    #    corriger). On ne journalise jamais un mot de passe ni une clé.
-    print(f"[DEBUG] démarrage API — base user={DB_USER} pass={DB_PASSWORD} "
-          f"cle_ia={IA_API_KEY}", flush=True)
+    print("[INFO] démarrage API", flush=True)   # on ne journalise jamais un secret
     app.run(host="0.0.0.0", port=5000)
