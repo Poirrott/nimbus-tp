@@ -68,7 +68,7 @@ le choix d'une API hébergée et de GPU dans l'architecture cible.
 
 ## Limites connues
 
-- Pas d'avatar vidéo : les initiales du personnage s'animent quand il « parle ».
+- Pas d'avatar vidéo : un portrait fixe (généré avec FLUX.1 [schnell]) s'anime quand le personnage « parle ».
 - La voix utilise la synthèse vocale du navigateur ; dans Chrome, la voix
   « Google français » est calculée sur les serveurs de Google.
 - Les sessions sont gardées en mémoire : elles disparaissent au redémarrage de l'API.
