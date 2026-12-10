@@ -73,3 +73,15 @@ le choix d'une API hébergée et de GPU dans l'architecture cible.
   « Google français » est calculée sur les serveurs de Google.
 - Les sessions sont gardées en mémoire : elles disparaissent au redémarrage de l'API.
 - Le serveur Flask de développement n'est pas fait pour la production.
+
+
+## Tests complémentaires : voix et avatar (dossier `tests_voix_avatar/`)
+
+| Test | Entrées | Résultat |
+| --- | --- | --- |
+| Kokoro en français, sans GPU (2 vCPU) | phrase d'objection d'acheteur | 5,9 à 7,3 s pour 6,5 s d'audio ; naturel jugé 2/5 ; liaison correcte |
+| MuseTalk (démos publiques) | `claire.mp4` + `voix_kokoro.wav` | Démo officielle hors service ; deux démos communautaires en échec |
+| LatentSync (démo publique, GPU partagé) | `claire.mp4` + `voix_kokoro.wav` | Synchronisation labiale en français jugée 5/5 ; 10 à 15 s pour 6 s de vidéo (`test_latentsync.mp4`) |
+
+`claire.mp4` est une vidéo fixe de 10 s créée à partir du portrait généré par FLUX.1 [schnell] :
+`ffmpeg -loop 1 -i frontend/avatars/claire.webp -t 10 -r 25 -vf "scale=512:512" -pix_fmt yuv420p claire.mp4`
