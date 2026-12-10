@@ -18,7 +18,7 @@ services:
       DB_HOST: db
       DB_NAME: nimbus
       DB_USER: nimbus
-      DB_PASSWORD: motdepasse-en-clair-a-corriger
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
       MOCK_IA_URL: http://mock-ia:9000
       IA_API_KEY: ${IA_API_KEY}
       IA_PROVIDER: ${IA_PROVIDER:-mock}
@@ -30,13 +30,14 @@ services:
     depends_on:
       - db
       - mock-ia
+      - ollama
 
   db:
     image: postgres:16
     environment:
       POSTGRES_DB: nimbus
       POSTGRES_USER: nimbus
-      POSTGRES_PASSWORD: motdepasse-en-clair-a-corriger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro

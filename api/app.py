@@ -19,7 +19,7 @@ app = Flask(__name__)
 DB_HOST = os.environ.get("DB_HOST", "db")
 DB_NAME = os.environ.get("DB_NAME", "nimbus")
 DB_USER = os.environ.get("DB_USER", "nimbus")
-DB_PASSWORD = os.environ.get("DB_PASSWORD", "motdepasse-en-clair-a-corriger")
+DB_PASSWORD = os.environ["DB_PASSWORD"]   # plus de mot de passe dans le code
 MOCK_IA_URL = os.environ.get("MOCK_IA_URL", "http://mock-ia:9000")
 
 # --- POC : IA réelle (Mistral, endpoint UE) ---------------------------------
@@ -27,13 +27,17 @@ IA_PROVIDER = os.environ.get("IA_PROVIDER", "mock")
 MISTRAL_API_KEY = os.environ.get("MISTRAL_API_KEY", "")   # aucun secret en dur
 MISTRAL_MODEL = os.environ.get("MISTRAL_MODEL", "mistral-small-latest")
 MISTRAL_URL = os.environ.get("MISTRAL_URL", "https://api.eu.mistral.ai/v1/chat/completions")
-SYSTEM_PROMPT = ("Tu es l'acheteur d'une PME française. Un commercial te présente son offre. "
-                 "Pose des questions difficiles et soulève des objections, en 2 ou 3 phrases maximum.")
+SYSTEM_PROMPT = ("Tu joues le rôle d'un acheteur exigeant dans une PME française. "
+                 "L'utilisateur est un commercial qui te présente son offre. "
+                 "Réponds toujours en tant qu'acheteur, comme à l'oral : 2 ou 3 phrases courtes, "
+                 "sans liste, sans gras, sans aucune mise en forme. "
+                 "À chaque réponse, soulève une objection ou pose une question difficile.")
+MAX_HISTORIQUE = 20   # nombre de messages passés renvoyés au modèle (limite le coût)
 
 # ⚠️ SÉANCE 5 : la clé d'IA a une valeur EN DUR ci-dessous (défaut à corriger).
 #    Un secret ne doit jamais être écrit dans le code. Il faut retirer la valeur
 #    par défaut et n'utiliser que la variable d'environnement (injectée via .env).
-IA_API_KEY = os.environ.get("IA_API_KEY", "sk-nimbus-cle-EN-DUR-a-corriger")
+IA_API_KEY = os.environ["IA_API_KEY"]     # plus de clé dans le code
 
 TOKEN_TTL_SECONDS = int(os.environ.get("TOKEN_TTL_SECONDS", "120"))
 MAX_REQUESTS_PER_TOKEN = int(os.environ.get("MAX_REQUESTS_PER_TOKEN", "5"))
@@ -86,7 +90,7 @@ def chat():
     if time.time() > sess["expires"]:
         return jsonify(error="Session expirée. Reconnectez-vous."), 401
 
-    # 2) Plafond anti-abus (séance 6 : sécurité économique).
+    # 2) Plafond anti-abus (sécurité économique).
     if sess["count"] >= MAX_REQUESTS_PER_TOKEN:
         return jsonify(error="Plafond de requêtes atteint pour cette session."), 429
     sess["count"] += 1
@@ -95,17 +99,21 @@ def chat():
     if not message:
         return jsonify(error="Message vide."), 400
 
-    # 3) Appeler l'IA : faux service (mock) ou Mistral (endpoint UE), en mesurant le temps.
+    # Mémoire : on renvoie au modèle les derniers échanges de la session.
+    historique = sess.setdefault("historique", [])
+    messages = ([{"role": "system", "content": SYSTEM_PROMPT}]
+                + historique[-MAX_HISTORIQUE:]
+                + [{"role": "user", "content": message}])
+
+    # 3) Appeler l'IA : faux service (mock) ou modèle réel, en mesurant le temps.
     debut = time.perf_counter()
     try:
         if IA_PROVIDER == "mistral":
             r = requests.post(MISTRAL_URL,
                               headers={"Authorization": f"Bearer {MISTRAL_API_KEY}"},
                               json={"model": MISTRAL_MODEL,
-                                    "max_tokens": 150,
-                                    "messages": [
-                                        {"role": "system", "content": SYSTEM_PROMPT},
-                                        {"role": "user", "content": message}]},
+                                    "max_tokens": 200,
+                                    "messages": messages},
                               timeout=180)
             r.raise_for_status()
             reply = r.json()["choices"][0]["message"]["content"]
@@ -118,7 +126,11 @@ def chat():
         return jsonify(error="Service d'IA injoignable."), 502
     latence_ms = int((time.perf_counter() - debut) * 1000)
     print(f"[MESURE] fournisseur={IA_PROVIDER} modele={MISTRAL_MODEL} "
-          f"latence_ms={latence_ms}", flush=True)
+          f"latence_ms={latence_ms} historique={len(historique)}", flush=True)
+
+    # On mémorise l'échange pour le tour suivant.
+    historique.append({"role": "user", "content": message})
+    historique.append({"role": "assistant", "content": reply})
 
     # 4) Journaliser l'échange en base (données persistantes).
     try:
@@ -128,11 +140,10 @@ def chat():
                         (message, reply))
         conn.close()
     except Exception:
-        pass  # en TP, on ne bloque pas la réponse si l'écriture échoue
+        pass
 
     return jsonify(reply=reply, restantes=MAX_REQUESTS_PER_TOKEN - sess["count"],
                    latence_ms=latence_ms)
-
 
 def _bearer():
     """Extrait le jeton de l'en-tête Authorization: Bearer <token>."""
@@ -143,6 +154,5 @@ def _bearer():
 if __name__ == "__main__":
     # ⚠️ SÉANCE 6 : cette ligne FUITE des secrets dans les journaux (défaut à
     #    corriger). On ne journalise jamais un mot de passe ni une clé.
-    print(f"[DEBUG] démarrage API — base user={DB_USER} pass={DB_PASSWORD} "
-          f"cle_ia={IA_API_KEY}", flush=True)
+    print("[INFO] démarrage API", flush=True)   # on ne journalise jamais un secret
     app.run(host="0.0.0.0", port=5000)
