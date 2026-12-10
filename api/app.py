@@ -1,7 +1,7 @@
 """API de la mini-stack Nimbus (pédagogique).
 
-Reçoit les messages du frontend, ouvre des sessions, appelle le faux service
-d'IA, stocke l'échange en base. Volontairement courte et commentée.
+Reçoit les messages du frontend, ouvre des sessions, appelle le service
+d'IA (faux service ou Mistral), stocke l'échange en base.
 
 ⚠️ Contient des DÉFAUTS à corriger pendant les TP (voir les repères "SÉANCE").
 """
@@ -21,6 +21,14 @@ DB_NAME = os.environ.get("DB_NAME", "nimbus")
 DB_USER = os.environ.get("DB_USER", "nimbus")
 DB_PASSWORD = os.environ.get("DB_PASSWORD", "motdepasse-en-clair-a-corriger")
 MOCK_IA_URL = os.environ.get("MOCK_IA_URL", "http://mock-ia:9000")
+
+# --- POC : IA réelle (Mistral, endpoint UE) ---------------------------------
+IA_PROVIDER = os.environ.get("IA_PROVIDER", "mock")
+MISTRAL_API_KEY = os.environ.get("MISTRAL_API_KEY", "")   # aucun secret en dur
+MISTRAL_MODEL = os.environ.get("MISTRAL_MODEL", "mistral-small-latest")
+MISTRAL_URL = os.environ.get("MISTRAL_URL", "https://api.eu.mistral.ai/v1/chat/completions")
+SYSTEM_PROMPT = ("Tu es l'acheteur d'une PME française. Un commercial te présente son offre. "
+                 "Pose des questions difficiles et soulève des objections, en 2 ou 3 phrases maximum.")
 
 # ⚠️ SÉANCE 5 : la clé d'IA a une valeur EN DUR ci-dessous (défaut à corriger).
 #    Un secret ne doit jamais être écrit dans le code. Il faut retirer la valeur
@@ -87,15 +95,30 @@ def chat():
     if not message:
         return jsonify(error="Message vide."), 400
 
-    # 3) Appeler le faux service d'IA (avec la clé, comme une vraie API louée).
+    # 3) Appeler l'IA : faux service (mock) ou Mistral (endpoint UE), en mesurant le temps.
+    debut = time.perf_counter()
     try:
-        r = requests.post(f"{MOCK_IA_URL}/generate",
-                          json={"prompt": message},
-                          headers={"X-API-Key": IA_API_KEY},
-                          timeout=10)
-        reply = r.json().get("reply", "(pas de réponse)")
-    except Exception:
+        if IA_PROVIDER == "mistral":
+            r = requests.post(MISTRAL_URL,
+                              headers={"Authorization": f"Bearer {MISTRAL_API_KEY}"},
+                              json={"model": MISTRAL_MODEL,
+                                    "max_tokens": 150,
+                                    "messages": [
+                                        {"role": "system", "content": SYSTEM_PROMPT},
+                                        {"role": "user", "content": message}]},
+                              timeout=180)
+            r.raise_for_status()
+            reply = r.json()["choices"][0]["message"]["content"]
+        else:
+            r = requests.post(f"{MOCK_IA_URL}/generate", json={"prompt": message},
+                              headers={"X-API-Key": IA_API_KEY}, timeout=10)
+            reply = r.json().get("reply", "(pas de réponse)")
+    except Exception as e:
+        print(f"[ERREUR IA] {e}", flush=True)
         return jsonify(error="Service d'IA injoignable."), 502
+    latence_ms = int((time.perf_counter() - debut) * 1000)
+    print(f"[MESURE] fournisseur={IA_PROVIDER} modele={MISTRAL_MODEL} "
+          f"latence_ms={latence_ms}", flush=True)
 
     # 4) Journaliser l'échange en base (données persistantes).
     try:
@@ -107,7 +130,8 @@ def chat():
     except Exception:
         pass  # en TP, on ne bloque pas la réponse si l'écriture échoue
 
-    return jsonify(reply=reply, restantes=MAX_REQUESTS_PER_TOKEN - sess["count"])
+    return jsonify(reply=reply, restantes=MAX_REQUESTS_PER_TOKEN - sess["count"],
+                   latence_ms=latence_ms)
 
 
 def _bearer():
