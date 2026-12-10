@@ -89,6 +89,8 @@
   footer{padding:8px 24px;font-size:12px;color:var(--mut);border-top:1px solid var(--line);text-align:center}
   @media (max-width:900px){#cartes{grid-template-columns:1fr}#appel{grid-template-columns:1fr;grid-template-rows:auto 1fr}
     .stage{min-height:320px}.ava-wrap{width:150px;height:150px}#ava{width:130px;height:130px;font-size:44px}}
+  .pic,#ava{overflow:hidden;padding:0}
+  .pic img,#ava img{width:100%;height:100%;object-fit:cover;display:block}
 </style>
 </head>
 <body>
@@ -139,12 +141,18 @@
 <script>
 const SCENARIOS = {
   restaurant: { nom: 'Karim Benali', role: 'Gérant de restaurant · 12 salariés', ini: 'KB', c: '#E9A23B',
+                img: 'avatars/karim.webp',
                 desc: 'Budget serré, méfiant envers les logiciels. Il veut du simple et du concret.' },
   achats:     { nom: 'Claire Morel', role: 'Directrice des achats · groupe industriel', ini: 'CM', c: '#2A9D8F',
+                img: 'avatars/claire.webp',
                 desc: 'Compare trois fournisseurs, exige chiffres, références et garanties.' },
   startup:    { nom: 'Hugo Lefèvre', role: 'Fondateur de startup · 15 personnes', ini: 'HL', c: '#D1495B',
+                img: 'avatars/hugo.webp',
                 desc: 'Pressé, coupe court au blabla, réclame un essai gratuit.' }
 };
+function portrait(s) {
+  return `<img src="${s.img}" alt="${s.nom}" onerror="this.replaceWith('${s.ini}')">`;
+}
 const $ = id => document.getElementById(id);
 let token = null, scen = null, debut = 0, minuteur = null;
 
@@ -153,7 +161,7 @@ for (const [cle, s] of Object.entries(SCENARIOS)) {
   const b = document.createElement('button');
   b.className = 'card';
   b.style.setProperty('--c', s.c);
-  b.innerHTML = `<div class="pic">${s.ini}</div><h3>${s.nom}</h3><p class="role">${s.role}</p>
+  b.innerHTML = `<div class="pic">${portrait(s)}</div><h3>${s.nom}</h3><p class="role">${s.role}</p>
                  <p class="desc">${s.desc}</p><span class="go">Commencer l'entretien →</span>`;
   b.onclick = () => demarrer(cle);
   $('cartes').appendChild(b);
@@ -173,7 +181,7 @@ async function demarrer(cle) {
   }
   scen = SCENARIOS[cle];
   document.documentElement.style.setProperty('--c', scen.c);
-  $('ava').textContent = scen.ini;
+  $('ava').innerHTML = portrait(scen);
   $('nom').textContent = scen.nom;
   $('role').textContent = scen.role;
   $('log').innerHTML = '';

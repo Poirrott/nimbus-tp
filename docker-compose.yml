@@ -9,6 +9,7 @@ services:
     volumes:
       - ./frontend/index.html:/usr/share/nginx/html/index.html:ro
       - ./frontend/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/avatars:/usr/share/nginx/html/avatars:ro
     depends_on:
       - api
 
