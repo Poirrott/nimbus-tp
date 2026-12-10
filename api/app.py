@@ -27,11 +27,22 @@ IA_PROVIDER = os.environ.get("IA_PROVIDER", "mock")
 MISTRAL_API_KEY = os.environ.get("MISTRAL_API_KEY", "")   # aucun secret en dur
 MISTRAL_MODEL = os.environ.get("MISTRAL_MODEL", "mistral-small-latest")
 MISTRAL_URL = os.environ.get("MISTRAL_URL", "https://api.eu.mistral.ai/v1/chat/completions")
-SYSTEM_PROMPT = ("Tu joues le rôle d'un acheteur exigeant dans une PME française. "
-                 "L'utilisateur est un commercial qui te présente son offre. "
-                 "Réponds toujours en tant qu'acheteur, comme à l'oral : 2 ou 3 phrases courtes, "
-                 "sans liste, sans gras, sans aucune mise en forme. "
-                 "À chaque réponse, soulève une objection ou pose une question difficile.")
+REGLES = ("Réponds toujours en tant que ce personnage, comme à l'oral : 2 ou 3 phrases courtes, "
+          "sans liste, sans gras, sans aucune mise en forme. "
+          "L'utilisateur est un commercial qui te présente son offre. "
+          "À chaque réponse, soulève une objection ou pose une question difficile. "
+          "Si on te demande si tu es une IA, réponds honnêtement que oui, puis reprends ton rôle.")
+SCENARIOS = {
+    "restaurant": "Tu es Karim Benali, gérant d'un restaurant de 12 salariés à Lyon. "
+                  "Tu as peu de temps, un budget serré et tu te méfies des logiciels : "
+                  "le dernier t'a fait perdre du temps. Tu veux du concret, du simple et pas cher. ",
+    "achats": "Tu es Claire Morel, directrice des achats d'un groupe industriel de 800 salariés. "
+              "Tu compares toujours trois fournisseurs et tu exiges des chiffres, des références "
+              "clients et des garanties contractuelles. Tu restes polie mais très exigeante. ",
+    "startup": "Tu es Hugo Lefèvre, fondateur pressé d'une startup de 15 personnes. "
+               "Tu coupes court au blabla, tu veux savoir en une phrase ce que ça t'apporte, "
+               "et tu demandes souvent un essai gratuit ou un prix réduit au début. ",
+}
 MAX_HISTORIQUE = 20   # nombre de messages passés renvoyés au modèle (limite le coût)
 
 # ⚠️ SÉANCE 5 : la clé d'IA a une valeur EN DUR ci-dessous (défaut à corriger).
@@ -64,11 +75,14 @@ def health():
 
 @app.post("/login")
 def login():
-    """Ouvre une session et renvoie un jeton temporaire (séance 6)."""
+    """Ouvre une session pour un scénario et renvoie un jeton temporaire."""
+    scenario = (request.get_json(silent=True) or {}).get("scenario", "restaurant")
+    if scenario not in SCENARIOS:
+        return jsonify(error="Scénario inconnu."), 400
     token = secrets.token_hex(16)
     SESSIONS[token] = {"expires": time.time() + TOKEN_TTL_SECONDS,
-                       "count": 0, "revoked": False}
-    return jsonify(token=token, ttl=TOKEN_TTL_SECONDS)
+                       "count": 0, "revoked": False, "scenario": scenario}
+    return jsonify(token=token, ttl=TOKEN_TTL_SECONDS, scenario=scenario)
 
 
 @app.post("/logout")
@@ -101,7 +115,8 @@ def chat():
 
     # Mémoire : on renvoie au modèle les derniers échanges de la session.
     historique = sess.setdefault("historique", [])
-    messages = ([{"role": "system", "content": SYSTEM_PROMPT}]
+    consigne = SCENARIOS[sess.get("scenario", "restaurant")] + REGLES
+    messages = ([{"role": "system", "content": consigne}]
                 + historique[-MAX_HISTORIQUE:]
                 + [{"role": "user", "content": message}])
 
@@ -143,7 +158,7 @@ def chat():
         pass
 
     return jsonify(reply=reply, restantes=MAX_REQUESTS_PER_TOKEN - sess["count"],
-                   latence_ms=latence_ms)
+                   latence_ms=latence_ms, modele=MISTRAL_MODEL)
 
 def _bearer():
     """Extrait le jeton de l'en-tête Authorization: Bearer <token>."""
@@ -154,5 +169,6 @@ def _bearer():
 if __name__ == "__main__":
     # ⚠️ SÉANCE 6 : cette ligne FUITE des secrets dans les journaux (défaut à
     #    corriger). On ne journalise jamais un mot de passe ni une clé.
-    print("[INFO] démarrage API", flush=True)   # on ne journalise jamais un secret
+    print(f"[DEBUG] démarrage API — base user={DB_USER} pass={DB_PASSWORD} "
+          f"cle_ia={IA_API_KEY}", flush=True)
     app.run(host="0.0.0.0", port=5000)
