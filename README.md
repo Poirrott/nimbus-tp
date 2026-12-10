@@ -1,71 +1,75 @@
-# Nimbus — mini-stack de TP
+# Nimbus — preuve de concept (POC)
 
-Version **réduite et pédagogique** du service « Nimbus » (cas fil rouge du cours).
-Elle sert de support aux TP des **séances 3 à 6**. Elle tourne entièrement en
-local, **sans clé d'IA réelle** : le service d'IA est remplacé par un **faux
-service** (« mock ») qui renvoie une réponse fixe.
+Prototype réalisé dans le cadre de l'étude préalable **Nimbus** (Avignon Université,
+*Langages, systèmes et réseaux informatiques*, décembre 2026).
 
-> Objectif : manipuler une **vraie petite architecture** (web + API + base + IA)
-> pour comprendre l'hébergement, la composition, la sécurité et la gouvernance —
-> **pas** pour développer. Le code est volontairement court et commenté.
+Point de départ : la mini-stack de TP fournie en cours (frontend nginx, API Flask,
+PostgreSQL, faux service d'IA). Nous l'avons transformée en un petit simulateur
+d'entretien commercial : l'utilisateur choisit un acheteur, lui présente son offre,
+et un vrai modèle de langage lui répond dans le rôle de l'acheteur.
 
-## Les 4 services
+## Ce que nous avons modifié
 
-| Service     | Rôle                                   | Image           | Port publié |
-|-------------|----------------------------------------|-----------------|-------------|
-| `frontend`  | page web + relais vers l'API (nginx)   | `nginx:alpine`  | **8080**    |
-| `api`       | logique métier (Python/Flask)          | `python:3.12`   | — (privé)   |
-| `db`        | base de données (PostgreSQL)           | `postgres:16`   | — (privé)   |
-| `mock-ia`   | faux service d'IA générative           | `python:3.12-slim` | — (privé)|
+| Domaine | Avant (mini-stack du cours) | Après (notre POC) |
+| --- | --- | --- |
+| IA | Faux service qui renvoie une réponse fixe | Vrai modèle de langage, choisi dans `.env` : modèle local (Ollama) ou API Mistral (point d'accès UE) |
+| Mesure | Aucune | Temps de réponse mesuré à chaque appel, journalisé et affiché |
+| Mémoire | Seul le dernier message est envoyé | Les 20 derniers messages de la session sont renvoyés au modèle |
+| Scénarios | Aucun | 3 acheteurs (gérant de restaurant, directrice des achats, fondateur de startup) |
+| Interface | Page de démonstration | Interface type visioconférence, badge « Avatar IA », voix du navigateur |
+| Sécurité | Défauts volontaires du TP | Corrigés (voir ci-dessous) |
 
-Seul **`frontend`** est accessible depuis le navigateur (`http://localhost:8080`).
-`api`, `db` et `mock-ia` se parlent sur un **réseau privé**, par leur **nom de
-service**.
+## Failles de la mini-stack corrigées
 
-## Démarrage (séance 4)
+| Faille | Correction |
+| --- | --- |
+| Clé d'IA écrite en dur dans `api/app.py` | Lue uniquement dans `.env` |
+| Mot de passe de la base en clair dans `docker-compose.yml` | Remplacé par `${POSTGRES_PASSWORD}`, défini dans `.env` |
+| Secrets affichés dans les journaux au démarrage | Ligne supprimée ; le journal n'affiche plus que `[INFO] démarrage API` |
+| API exécutée en `root` sur une image complète | Utilisateur `appuser`, image `python:3.12-slim` |
 
-Prérequis : **Docker Desktop** installé et démarré (ou
-[Play with Docker](https://labs.play-with-docker.com) en repli).
+## Démarrer
 
 ```bash
-cp .env.example .env          # crée votre configuration locale
-docker compose up -d --build  # construit et démarre les 4 services
-docker compose ps             # les 4 services doivent être "running"
+cp .env.example .env        # puis compléter .env (voir ci-dessous)
+docker compose up -d --build
+docker compose exec ollama ollama pull gemma3:1b
 ```
 
-Puis ouvrez **http://localhost:8080**, tapez un message : l'API le transmet au
-faux service d'IA et affiche la réponse.
+Ouvrir ensuite http://localhost:8080.
 
-Suivre ce qui se passe :
-```bash
-docker compose logs -f api    # journaux de l'API (Ctrl+C pour sortir)
+Variables à ajouter dans `.env` pour le modèle local :
+
+```
+IA_PROVIDER=mistral
+MISTRAL_URL=http://ollama:11434/v1/chat/completions
+MISTRAL_MODEL=gemma3:1b
+TOKEN_TTL_SECONDS=1800
+MAX_REQUESTS_PER_TOKEN=20
 ```
 
-Tout arrêter :
-```bash
-docker compose down           # arrête (garde les données)
-docker compose down -v        # arrête ET supprime le volume (données perdues)
-```
+Pour utiliser l'API Mistral à la place, il suffit de changer trois lignes :
+`MISTRAL_URL=https://api.eu.mistral.ai/v1/chat/completions`,
+`MISTRAL_MODEL=mistral-small-latest` et `MISTRAL_API_KEY=...`.
+Le fichier `.env` n'est jamais versionné.
 
-## Les TP, séance par séance
+## Résultats (GitHub Codespaces : 2 vCPU, 8 Go de RAM, sans GPU)
 
-- **Séance 4** — démarrer la stack, comprendre réseau privé, volume, variables
-  d'environnement, modifier l'architecture.
-- **Séance 5** — **chasser les secrets** (il y en a en dur, exprès), compte de
-  base **restreint**, **HTTPS** devant le frontend.
-- **Séance 6** — **scanner** les images (Trivy), **non-root**, limites, observer
-  **sessions/révocation** et **plafond de coût**, repérer une **fuite dans les
-  logs**.
+| Essai | Résultat |
+| --- | --- |
+| API Mistral (offre gratuite) | Refusée (HTTP 402) : un moyen de paiement est exigé |
+| Ministral 3 (3B) via Ollama | Échec du chargement sur 8 Go |
+| Gemma 3 (1B) via Ollama | Fonctionne : 10 à 55 s par réponse selon la longueur de l'historique et de la réponse |
 
-👉 Toutes les commandes guidées (« fiches ») sont dans **[FICHES-TP.md](FICHES-TP.md)**.
+Objectif de l'étude : 2,5 s par réponse (mesure du concurrent Tavus).
+Sans GPU, même un très petit modèle est 4 à 20 fois trop lent, et suit mal les
+consignes (réponses trop longues, rôle parfois confondu). Ces mesures justifient
+le choix d'une API hébergée et de GPU dans l'architecture cible.
 
-## ⚠️ Avertissements (c'est un support de cours)
+## Limites connues
 
-Cette stack contient **volontairement des défauts** à corriger pendant les TP :
-- une **clé d'IA écrite en dur** dans le code ;
-- un **mot de passe de base en clair** dans `docker-compose.yml` ;
-- l'API tourne en **root** et sur une image **non minimale** ;
-- un **`print` qui fuite un secret** dans les journaux.
-
-**Ne déployez jamais cette stack sur internet.** Elle est faite pour apprendre à
-repérer et corriger ces problèmes.
+- Pas d'avatar vidéo : les initiales du personnage s'animent quand il « parle ».
+- La voix utilise la synthèse vocale du navigateur ; dans Chrome, la voix
+  « Google français » est calculée sur les serveurs de Google.
+- Les sessions sont gardées en mémoire : elles disparaissent au redémarrage de l'API.
+- Le serveur Flask de développement n'est pas fait pour la production.
